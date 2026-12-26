@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Zygmunt AI",
+        "description": "Zygmunt sends your questions, conversation context and details of devices shared with Assist to your own Amazon Bedrock gateway. It starts in read-only mode. You can enable device control later by reconfiguring the integration.",
+        "data": {
+          "copy_bridge": "Copy the connection from Extended OpenAI Conversation",
+          "url": "Gateway URL",
+          "api_key": "Gateway API key",
+          "policy_file": "Device rules file"
+        },
+        "data_description": {
+          "copy_bridge": "Copy the URL and key from a single AWS gateway. Leave both fields below empty when copying.",
+          "url": "Enter the HTTPS address of your gateway.",
+          "api_key": "Use the key issued for this gateway.",
+          "policy_file": "Optionally upload a JSON file with device aliases and permitted actions. The size limit is 256 KiB."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Zygmunt AI",
+        "description": "Your gateway receives questions, conversation context and details of devices shared with Assist. Leave the URL and key blank to keep your current connection.",
+        "data": {
+          "copy_bridge": "Copy the connection from Extended OpenAI Conversation",
+          "url": "Gateway URL",
+          "api_key": "Gateway API key",
+          "policy_file": "Device rules file",
+          "remove_policy": "Remove saved device rules",
+          "allow_control": "Allow device control"
+        },
+        "data_description": {
+          "copy_bridge": "Copy the URL and key from a single AWS gateway. Leave both fields below empty when copying.",
+          "url": "If you change the HTTPS address, enter a key for the new gateway.",
+          "api_key": "Enter a new key to replace the saved one.",
+          "policy_file": "Upload a JSON file of up to 256 KiB to replace the saved aliases and actions.",
+          "remove_policy": "Turn off device control and leave the file field empty to remove the rules.",
+          "allow_control": "Only actions listed in the rules are allowed for devices shared with Assist. Leave this off for read-only access."
+        }
+      }
+    },
+    "error": {
+      "cannot_copy": "Copying requires exactly one AWS gateway in Extended OpenAI Conversation. Leave the URL and key blank or turn off copying and enter both manually.",
+      "invalid_url": "Enter a valid HTTPS gateway URL without credentials, query parameters or a fragment.",
+      "invalid_auth": "Enter a valid API key for this gateway.",
+      "cannot_connect": "Could not reach the gateway or read its model list. Check the URL and try again.",
+      "invalid_policy": "Check the JSON format and the 256 KiB file limit. You cannot upload and remove rules at the same time.",
+      "policy_required": "Upload device rules with permitted actions or turn off device control."
+    },
+    "abort": {
+      "already_configured": "Zygmunt AI is already configured. Open the existing integration to change its settings."
+    }
+  }
+}

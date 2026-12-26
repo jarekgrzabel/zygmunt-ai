@@ -1,0 +1,14 @@
+{
+  "domain": "zygmunt",
+  "name": "Zygmunt AI",
+  "codeowners": ["@jarekgrzabel"],
+  "config_flow": true,
+  "dependencies": ["conversation", "file_upload"],
+  "documentation": "https://github.com/jarekgrzabel/zygmunt-ai",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jarekgrzabel/zygmunt-ai/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

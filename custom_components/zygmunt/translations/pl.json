@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz Zygmunta z bramką",
+        "description": "Zygmunt wysyła pytania, kontekst rozmowy i informacje o urządzeniach udostępnionych Assist do Twojej bramki Amazon Bedrock. Początkowo może tylko odczytywać stan urządzeń. Sterowanie możesz włączyć później podczas ponownej konfiguracji.",
+        "data": {
+          "copy_bridge": "Skopiuj połączenie z Extended OpenAI Conversation",
+          "url": "Adres bramki",
+          "api_key": "Klucz API bramki",
+          "policy_file": "Plik z regułami dla urządzeń"
+        },
+        "data_description": {
+          "copy_bridge": "Zygmunt skopiuje adres i klucz jednej bramki AWS. Przy kopiowaniu pozostaw puste oba pola poniżej.",
+          "url": "Wpisz adres HTTPS swojej bramki.",
+          "api_key": "Użyj klucza wydanego dla tej bramki.",
+          "policy_file": "Możesz wgrać plik JSON z dodatkowymi nazwami urządzeń i dozwolonymi czynnościami. Limit wynosi 256 KiB."
+        }
+      },
+      "reconfigure": {
+        "title": "Zmień ustawienia Zygmunta",
+        "description": "Do Twojej bramki trafiają pytania, kontekst rozmowy i informacje o urządzeniach udostępnionych Assist. Aby zachować dotychczasowe połączenie, pozostaw pola adresu i klucza puste.",
+        "data": {
+          "copy_bridge": "Skopiuj połączenie z Extended OpenAI Conversation",
+          "url": "Adres bramki",
+          "api_key": "Klucz API bramki",
+          "policy_file": "Plik z regułami dla urządzeń",
+          "remove_policy": "Usuń zapisane reguły dla urządzeń",
+          "allow_control": "Zezwól na sterowanie urządzeniami"
+        },
+        "data_description": {
+          "copy_bridge": "Zygmunt skopiuje adres i klucz jednej bramki AWS. Przy kopiowaniu pozostaw puste oba pola poniżej.",
+          "url": "Jeśli zmieniasz adres HTTPS, podaj też klucz nowej bramki.",
+          "api_key": "Wpisz nowy klucz, aby zastąpić zapisany.",
+          "policy_file": "Wgraj plik JSON do 256 KiB, aby zastąpić zapisane nazwy i dozwolone czynności.",
+          "remove_policy": "Aby usunąć reguły, wyłącz sterowanie i pozostaw pole pliku puste.",
+          "allow_control": "Zygmunt może wykonać tylko czynności dozwolone w regułach dla urządzeń udostępnionych Assist. Wyłącz tę opcję, aby pozostać przy samym odczycie."
+        }
+      }
+    },
+    "error": {
+      "cannot_copy": "Kopiowanie wymaga dokładnie jednej bramki AWS w Extended OpenAI Conversation. Pozostaw adres i klucz puste lub wyłącz kopiowanie i wpisz oba ręcznie.",
+      "invalid_url": "Wpisz prawidłowy adres HTTPS bramki bez danych logowania, parametrów zapytania i fragmentu po znaku #.",
+      "invalid_auth": "Wpisz prawidłowy klucz API tej bramki.",
+      "cannot_connect": "Nie udało się połączyć z bramką lub pobrać listy modeli. Sprawdź adres i spróbuj ponownie.",
+      "invalid_policy": "Sprawdź format JSON i limit 256 KiB. Nie można jednocześnie wgrać i usunąć reguł.",
+      "policy_required": "Wgraj reguły z dozwolonymi czynnościami lub wyłącz sterowanie urządzeniami."
+    },
+    "abort": {
+      "already_configured": "Zygmunt AI jest już skonfigurowany. Otwórz istniejącą integrację, aby zmienić ustawienia."
+    }
+  }
+}

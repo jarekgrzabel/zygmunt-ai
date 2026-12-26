@@ -1,0 +1,147 @@
+"""Configure a private bridge and optional device policy through the HA UI."""
+
+import json
+import re
+from urllib.parse import urlsplit
+
+import probatio as vol
+from homeassistant.components.file_upload import process_uploaded_file
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.const import CONF_API_KEY, CONF_URL
+from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .catalog import validate_house
+from .const import CLEAR, CONTROL, COPY, DOMAIN, HOUSE, NAME, POLICY_FILE
+from .gateway import AuthenticationError, Gateway, GatewayError, normalize_url
+
+_MAX_FILE = 256 * 1024
+
+
+def _unique_pairs(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate policy key")
+    return result
+
+
+def _read_file(hass, upload):
+    with process_uploaded_file(hass, upload) as path:
+        with path.open("rb") as stream:
+            raw = stream.read(_MAX_FILE + 1)
+        if len(raw) > _MAX_FILE:
+            raise ValueError("Policy too large")
+        return validate_house(json.loads(raw, object_pairs_hook=_unique_pairs))
+
+
+def _import_connection(hass):
+    """Only on opt-in. Copy one existing bridge and never send its key elsewhere."""
+    matches = []
+    for entry in hass.config_entries.async_entries("extended_openai_conversation"):
+        try:
+            url = normalize_url(entry.data.get("base_url", ""))
+        except ValueError:
+            continue
+        host = urlsplit(url).hostname or ""
+        if re.fullmatch(
+            r"[a-z0-9-]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com", host
+        ) and entry.data.get(CONF_API_KEY):
+            matches.append((url, entry.data[CONF_API_KEY]))
+    if len(matches) != 1:
+        raise ValueError("No unique bridge")
+    return matches[0]
+
+
+def _schema(existing):
+    fields = {
+        vol.Optional(COPY, default=False): bool,
+        vol.Optional(CONF_URL): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+        ),
+        vol.Optional(CONF_API_KEY): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+        ),
+        vol.Optional(POLICY_FILE): selector.FileSelector(
+            selector.FileSelectorConfig(accept=".json,application/json")
+        ),
+    }
+    if existing is not None:
+        fields[vol.Optional(CLEAR, default=False)] = bool
+        fields[vol.Required(CONTROL, default=existing.get(CONTROL, False))] = bool
+    return vol.Schema(fields)
+
+
+class ZygmuntConfigFlow(ConfigFlow, domain=DOMAIN):
+    """A read-only first run. Enabling writes requires deliberate reconfiguration."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input=None) -> ConfigFlowResult:
+        self._async_abort_entries_match()
+        return await self._form("user", user_input)
+
+    async def async_step_reconfigure(self, user_input=None) -> ConfigFlowResult:
+        return await self._form(
+            "reconfigure", user_input, self._get_reconfigure_entry()
+        )
+
+    async def _form(self, step, values, entry=None):
+        previous = entry.data if entry is not None else {}
+        errors = {}
+        if values is not None:
+            code = "invalid_url"
+            try:
+                raw_url = values.get(CONF_URL, "").strip()
+                key = values.get(CONF_API_KEY, "").strip()
+                if values.get(COPY):
+                    code = "cannot_copy"
+                    if raw_url or key:
+                        raise ValueError
+                    url, key = _import_connection(self.hass)
+                else:
+                    url = normalize_url(raw_url or previous.get(CONF_URL, ""))
+                    if not key:
+                        code = "invalid_auth"
+                        if url != previous.get(CONF_URL):
+                            raise ValueError
+                        key = previous[CONF_API_KEY]
+                code = "invalid_auth"
+                gateway = Gateway(async_get_clientsession(self.hass), url, key)
+                await gateway.check()
+                code = "invalid_policy"
+                house = previous.get(HOUSE, {})
+                if values.get(CLEAR):
+                    if values.get(POLICY_FILE):
+                        raise ValueError
+                    house = {}
+                if upload := values.get(POLICY_FILE):
+                    house = await self.hass.async_add_executor_job(
+                        _read_file, self.hass, upload
+                    )
+                control = entry is not None and values.get(CONTROL) is True
+                if control and not house:
+                    code = "policy_required"
+                    raise ValueError
+                data = {
+                    CONF_URL: url,
+                    CONF_API_KEY: key,
+                    HOUSE: house,
+                    CONTROL: control,
+                }
+            except AuthenticationError:
+                errors["base"] = "invalid_auth"
+            except GatewayError:
+                errors["base"] = "cannot_connect"
+            except ValueError, KeyError, TypeError, OSError, RecursionError:
+                errors["base"] = code
+            else:
+                if entry is not None:
+                    return self.async_update_reload_and_abort(entry, data=data)
+                await self.async_set_unique_id(DOMAIN)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(title=NAME, data=data)
+        return self.async_show_form(
+            step_id=step,
+            data_schema=_schema(previous if entry is not None else None),
+            errors=errors,
+        )
