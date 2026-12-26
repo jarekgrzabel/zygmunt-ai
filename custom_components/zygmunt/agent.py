@@ -184,22 +184,18 @@ class Agent:
                 state.reset()
                 return "Pomiń proszę hasła i prywatne dane."
             reply = await self._process(hass, user, state)
-            # Keep raw readings and tool results local. The planning history
-            # needs the subject, not a sensor value the user may no longer see.
+            # Never put synthetic instructions in an assistant message.
+            # Fresh readings live in checked/focus. Web answers are stored
+            # only in the separate, read-only public thread.
             if (
                 user.text.strip()
                 and len(user.text) <= 800
                 and reply != _PUBLIC_REJECTED
+                and not state.checked
+                and not state.research
+                and not state.pending
             ):
-                memo = (
-                    "Sprawdzono urządzenia. Przy kolejnym pytaniu odczytaj je ponownie."
-                    if state.checked
-                    else reply
-                )
-                # Search replies remain in their isolated, read-only thread.
-                if state.research:
-                    memo = "Odpowiedź na pytanie publiczne. Kontynuacje kieruj do follow_public."
-                state.remember(user.text.strip(), memo)
+                state.remember(user.text.strip(), reply)
             return reply
         except actions.ActionUncertain:
             state.reset()
@@ -324,19 +320,46 @@ class Agent:
                     q,
                 )
             )
-            force = home or weather or place_follow
+            public_turn = bool(state.research and not (home or weather or place_follow))
+            force = bool(
+                home
+                or weather
+                or place_follow
+                or (
+                    public_turn
+                    and (
+                        "?" in text
+                        or re.match(
+                            r"^(?:(?:a|i) )?(?:kto|kiedy|ile|gdzie|czy|ktor\w*|jak\w*|dlaczego|co)\b",
+                            q,
+                        )
+                    )
+                )
+            )
             # The weather planner does not need a catalog. Other turns can
             # refer to device aliases, even when they aren't literal commands.
             messages = request(
-                {} if weather or place_follow else cat, state, text, self.control
+                {} if weather or place_follow or public_turn else cat,
+                state,
+                text,
+                self.control and not public_turn,
+                public_turn=public_turn,
             )
             message = await self.gateway.chat(messages, [TOOL], force=force)
             if not message.get("tool_calls"):
+                if public_turn and force:
+                    return await self._public(state, text, follow=True)
                 state.reset()
                 if force:
                     return _NEED if home else "O którą miejscowość i dzień chodzi?"
                 return _spoken(message.get("content"))
             plan = decode(message)
+            if public_turn:
+                if plan["kind"] in {"public", "follow_public", "repeat"}:
+                    return await self._public(state, text, follow=True)
+                if plan["kind"] in {"write", "read", "compare"}:
+                    state.reset()
+                    return _NEED
             if place_follow and plan["kind"] in {"public", "follow_public", "ask"}:
                 plan = {"kind": "weather"}
         kind = plan["kind"]

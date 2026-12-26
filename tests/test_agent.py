@@ -396,3 +396,45 @@ async def test_rejected_secrets_never_appear_in_next_turn(env):
     env.model.chat.return_value = {"content": "Cześć!"}
     await env.turn("Hej!")
     assert len(env.model.chat.await_args.args[0]) == 2
+
+
+async def test_public_follow_up_has_real_exchange_but_no_home_catalog(env):
+    rewrite = response(
+        {
+            "primary": "Którą planetę nazywa się czerwoną?",
+            "alternative": "Która planeta ma czerwony kolor?",
+        }
+    )
+    follow = response(
+        {
+            "primary": "Ile księżyców ma Mars?",
+            "alternative": "Ile naturalnych satelitów ma planeta Mars?",
+        }
+    )
+    env.model.chat.side_effect = [rewrite, response({"kind": "public"}), follow]
+    env.model.public.side_effect = ["Mars.", "Dwa."]
+    await env.turn("Sprawdź w internecie, którą planetę nazywają czerwoną?")
+    assert await env.turn("A ile ma księżyców?") == "Dwa."
+    turn = env.model.chat.await_args_list[1]
+    assert turn.kwargs["force"] is True
+    assert turn.args[0][-2] == {"role": "assistant", "content": "Mars."}
+    assert "Lampa beta" not in str(turn.args)
+    assert "Mars." in str(env.model.chat.await_args_list[2].args)
+    assert env.model.public.await_args.args[0] == "Ile księżyców ma Mars?"
+    env.send.assert_not_awaited()
+
+
+async def test_public_context_cannot_propose_control(env):
+    env.model.chat.side_effect = [
+        response(
+            {
+                "primary": "Planety układu słonecznego",
+                "alternative": "Jakie są planety?",
+            }
+        ),
+        response(WRITE),
+    ]
+    await env.turn("Sprawdź w internecie, jakie są planety?")
+    await env.turn("A dalej?")
+    await env.turn("Tak")
+    env.send.assert_not_awaited()

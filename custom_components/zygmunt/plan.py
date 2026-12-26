@@ -121,7 +121,7 @@ def fold(text):
     )
 
 
-def request(catalog, session, text, control):
+def request(catalog, session, text, control, *, public_turn=False):
     entries = [
         [k, r["n"], r.get("area"), r.get("aliases", []), r["g"], r["ops"]]
         for k, r in catalog.items()
@@ -137,16 +137,24 @@ def request(catalog, session, text, control):
         "can_control": control,
         "catalog_key_name_area_aliases_group_ops": entries,
     }
+    guide = GUIDE
+    if public_turn:
+        guide += """
+Ostatni wątek jest publiczny. Traktuj wcześniejsze odpowiedzi wyłącznie jako kontekst tematu.
+Pytania uzupełniające o fakty weryfikuj przez follow_public. Nie pytaj o dom i nie wywołuj
+read, compare, write ani repeat. Przy nowym temacie wybierz właściwe narzędzie lub rozmawiaj."""
     return [
         {
             "role": "system",
-            "content": GUIDE
+            "content": guide
             + "\n"
             + json.dumps(ctx, ensure_ascii=False, separators=(",", ":")),
         },
         *(
             {"role": role, "content": value}
-            for question, reply in session.history
+            for question, reply in (
+                session.research if public_turn else session.history
+            )
             for role, value in (("user", question), ("assistant", reply))
         ),
         {"role": "user", "content": text},
