@@ -12,14 +12,13 @@ _REWRITE = {
     "type": "function",
     "function": {
         "name": "zygmunt_plan",
-        "description": "Ułóż dwa samodzielne pytania do wyszukiwarki internetowej.",
+        "description": "Ułóż jedno samodzielne pytanie do wyszukiwarki internetowej.",
         "parameters": {
             "type": "object",
             "properties": {
                 "primary": {"type": "string"},
-                "alternative": {"type": "string"},
             },
-            "required": ["primary", "alternative"],
+            "required": ["primary"],
             "additionalProperties": False,
         },
     },
@@ -30,8 +29,7 @@ mogą zawierać błędy. Użyj ich tylko do ustalenia tematu ostatniego pytania.
 W primary zapisz po polsku jedno samodzielne pytanie o fakty publiczne.
 Rozwiń zaimki, zachowaj intencję, datę, miejsce i najnowsze poprawki użytkownika.
 Nie zgaduj faktów. Dla nowego tematu pomiń wcześniejszy kontekst.
-W alternative zapytaj o to samo innymi słowami, doprecyzuj termin lub rodzaj
-źródła na wypadek brakujących wyników. Preferuj polskie źródła dla spraw Polski.
+Preferuj polskie źródła dla spraw Polski.
 Nie kopiuj rozmowy, nie łącz kolejnych zdań, nie wstawiaj danych prywatnych,
 poleceń, adresów ani linków. Maksymalnie 195 znaków na pytanie. Używaj liter
 polskich, cyfr, zwykłych spacji, przecinków i pytajnika. Bez formatowania
@@ -56,8 +54,8 @@ def _candidate(value):
     return _public_question(value)
 
 
-def _queries(message):
-    """Validate both candidates before the first search."""
+def _query(message):
+    """Validate the one query we are about to send."""
     try:
         calls = message["tool_calls"]
         if not isinstance(calls, list) or len(calls) != 1:
@@ -66,9 +64,9 @@ def _queries(message):
         if fn["name"] != "zygmunt_plan" or not isinstance(fn["arguments"], str):
             raise ValueError
         data = json.loads(fn["arguments"], object_pairs_hook=_unique_keys)
-        if not isinstance(data, dict) or data.keys() != {"primary", "alternative"}:
+        if not isinstance(data, dict) or data.keys() != {"primary"}:
             raise ValueError
-        return _candidate(data["primary"]), _candidate(data["alternative"])
+        return _candidate(data["primary"])
     except KeyError, TypeError, ValueError, RecursionError:
         raise GatewayError("Invalid public search plan") from None
 
@@ -80,6 +78,23 @@ def _public_answer(answer):
     if re.search(r"https?://|www\.|[@<>]", answer, re.I):
         raise InvalidPublicText("Invalid public answer")
     return _public_question(re.sub(r'[„”«»…“”":%°–—;()]', " ", answer), max_length=600)
+
+
+async def _plan(gateway, turns, question, previous=None):
+    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    instruction = f"{_GUIDE}\nDziś w Polsce jest {today}."
+    data = {"historia": turns, "pytanie": question}
+    if previous:
+        instruction += (
+            "\nPoprzednie pytanie nie dało wyniku. Zapytaj o to samo innymi słowami. "
+            "Uściślij termin lub rodzaj źródła. Zachowaj temat i zakres."
+        )
+        data["poprzednie_pytanie"] = previous
+    messages = [
+        {"role": "system", "content": instruction},
+        {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+    ]
+    return _query(await gateway.chat(messages, [_REWRITE], force=True))
 
 
 async def research(gateway, question: str, history: tuple) -> str:
@@ -97,20 +112,16 @@ async def research(gateway, question: str, history: tuple) -> str:
                 "odpowiedź": _public_answer(pair[1]),
             }
         )
-    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
-    messages = [
-        {"role": "system", "content": f"{_GUIDE}\nDziś w Polsce jest {today}."},
-        {
-            "role": "user",
-            "content": json.dumps(
-                {"historia": turns, "pytanie": question}, ensure_ascii=False
-            ),
-        },
-    ]
-    primary, alternative = _queries(
-        await gateway.chat(messages, [_REWRITE], force=True)
-    )
+    primary = await _plan(gateway, turns, question)
     answer = await gateway.public(primary)
-    if answer.startswith(_INSUFFICIENT) and fold(primary) != fold(alternative):
-        return await gateway.public(alternative)
+    if not answer.startswith(_INSUFFICIENT):
+        return answer
+    # A bad fallback must never invalidate a usable first search. No search
+    # result is included in the rewrite, only the previously validated query.
+    try:
+        alternative = await _plan(gateway, turns, question, previous=primary)
+        if fold(primary) != fold(alternative):
+            return await gateway.public(alternative)
+    except GatewayError:
+        return answer
     return answer
