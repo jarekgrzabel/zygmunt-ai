@@ -438,3 +438,29 @@ async def test_public_context_cannot_propose_control(env):
     await env.turn("A dalej?")
     await env.turn("Tak")
     env.send.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["private", "transport", "bad_plan"])
+async def test_failed_followup_keeps_only_last_public_exchange(env, failure):
+    first = response({"primary": "Co to za planeta?", "alternative": "Która planeta?"})
+    route = response({"kind": "follow_public"})
+    problem = {
+        "private": response({"primary": "Co dalej?", "alternative": "Mój adres?"}),
+        "transport": GatewayError("Offline"),
+        "bad_plan": response({"primary": "Co dalej?"}),
+    }[failure]
+    last = response(
+        {"primary": "Ile księżyców ma Mars?", "alternative": "Satelity Marsa (liczba)"}
+    )
+    env.model.chat.side_effect = [first, route, problem, route, last]
+    env.model.public.side_effect = ["Mars.", "Dwa."]
+    await env.turn("Sprawdź w internecie, co to za planeta?")
+    error = await env.turn("A jaka jest średnica?")
+    assert ("bezpiecznie" in error) == (failure == "private")
+    assert env.model.public.await_count == 1
+    assert await env.turn("A ile ma księżyców?") == "Dwa."
+    for turn in env.model.chat.await_args_list[-2:]:
+        assert "Mars." in str(turn.args)
+        assert "średnica" not in str(turn.args)
+        assert "Mój adres" not in str(turn.args)
+    env.send.assert_not_awaited()

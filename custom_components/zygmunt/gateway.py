@@ -35,6 +35,10 @@ class AuthenticationError(GatewayError):
     """The configured bridge credentials are missing or rejected."""
 
 
+class InvalidPublicText(GatewayError):
+    """Public input failed local validation before a search."""
+
+
 def normalize_url(url: str) -> str:
     """Validate a configured HTTPS gateway origin and optional stage path."""
     if (
@@ -75,7 +79,7 @@ def _public_question(question: str, *, max_length=195) -> str:
         or len(question) > max_length
         or not re.fullmatch(r"[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ0-9 .?!,'-]{3,600}", question)
     ):
-        raise GatewayError("Invalid public question")
+        raise InvalidPublicText("Invalid public question")
     question = " ".join(question.split())
     folded = (
         unicodedata.normalize("NFD", question.lower().replace("ł", "l"))
@@ -83,7 +87,7 @@ def _public_question(question: str, *, max_length=195) -> str:
         .decode()
     )
     if len(question) < 3 or not re.search("[a-z]", folded) or _PRIVATE.search(folded):
-        raise GatewayError("Invalid public question")
+        raise InvalidPublicText("Invalid public question")
     return question
 
 

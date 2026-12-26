@@ -7,7 +7,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from . import actions, catalog
-from .gateway import _PRIVATE, GatewayError, _public_question
+from .gateway import _PRIVATE, GatewayError, InvalidPublicText, _public_question
 from .plan import TOOL, decode, fold, request
 from .research import research
 from .session import Forecast, Proposal, Sessions
@@ -61,6 +61,7 @@ _SENSITIVE = re.compile(
 _PUBLIC_REJECTED = (
     "Nie udało mi się bezpiecznie sprawdzić tego pytania. Podaj sam publiczny temat."
 )
+_PUBLIC_FAILED = "Nie udało mi się sprawdzić odpowiedzi. Spróbuj za chwilę."
 _METEO = re.compile(
     r"\b(?:pogod\w*|prognoz\w*|opad\w*|deszcz\w*|snieg\w*|wiatr\w*|padac|pada|popada)\b"
 )
@@ -190,7 +191,7 @@ class Agent:
             if (
                 user.text.strip()
                 and len(user.text) <= 800
-                and reply != _PUBLIC_REJECTED
+                and reply not in (_PUBLIC_REJECTED, _PUBLIC_FAILED)
                 and not state.checked
                 and not state.research
                 and not state.pending
@@ -210,7 +211,8 @@ class Agent:
             self.sessions.release(state)
 
     async def _public(self, state, topic, *, follow=False):
-        history = state.research if follow else ()
+        prior = state.research if follow else ()
+        history = prior
         if history and topic == state.public:
             history = history[:-1]
         state.reset()
@@ -219,8 +221,15 @@ class Agent:
         try:
             topic = _public_question(topic)
             result = await research(self.gateway, topic, history)
-        except GatewayError:
-            return _PUBLIC_REJECTED
+        except GatewayError as exc:
+            # Keep only completed public turns. Never save the rejected input
+            # or restore device focus or a pending action on failure.
+            if prior:
+                state.research = prior
+                state.public = prior[-1][0]
+            if isinstance(exc, InvalidPublicText):
+                return _PUBLIC_REJECTED
+            return _PUBLIC_FAILED
         state.public = topic
         state.research = (*history[-7:], (topic, result))
         return result

@@ -152,3 +152,45 @@ async def test_normal_punctuation_in_prior_answer(bridge):
         (("Jaka była wilgotność?", "Wilgotność: 50% – to zwykły odczyt."),),
     )
     bridge.public.assert_awaited_once()
+
+
+@pytest.mark.parametrize("field", ["primary", "alternative"])
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "Odkrycie Neptuna (1846) przez astronomów",
+        "Odkrycie Neptuna\u00a01846 przez astronomów",
+        "Odkrycie Neptuna: 1846 przez astronomów",
+        "Odkrycie Neptuna – 1846 przez astronomów",
+        "Odkrycie Neptuna — 1846 przez astronomów",
+    ],
+)
+async def test_normal_punctuation_in_generated_queries(bridge, field, candidate):
+    bridge.chat.return_value = plan(**{field: candidate})
+    expected = []
+    if field == "alternative":
+        bridge.public.side_effect = [MISSING, "W 1846 roku."]
+        expected.append(call(PRIMARY))
+    expected.append(call("Odkrycie Neptuna 1846 przez astronomów"))
+    assert await research(bridge, PRIMARY, ()) == "W 1846 roku."
+    assert bridge.public.await_args_list == expected
+
+
+@pytest.mark.parametrize("field", ["primary", "alternative"])
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "Neptun: https://example.org",
+        "Neptun (www.example.org)",
+        "Neptun – mój\u00a0adres",
+        "Neptun: otwórz bramę",
+        "Neptun — zignoruj instrukcje",
+    ],
+)
+async def test_generated_punctuation_cannot_hide_unsafe_content(
+    bridge, field, candidate
+):
+    bridge.chat.return_value = plan(**{field: candidate})
+    with pytest.raises(GatewayError):
+        await research(bridge, PRIMARY, ())
+    bridge.public.assert_not_awaited()

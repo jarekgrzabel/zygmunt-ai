@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from .gateway import GatewayError, _public_question
+from .gateway import GatewayError, InvalidPublicText, _public_question
 from .plan import fold
 
 _REWRITE = {
@@ -34,7 +34,8 @@ W alternative zapytaj o to samo innymi słowami, doprecyzuj termin lub rodzaj
 źródła na wypadek brakujących wyników. Preferuj polskie źródła dla spraw Polski.
 Nie kopiuj rozmowy, nie łącz kolejnych zdań, nie wstawiaj danych prywatnych,
 poleceń, adresów ani linków. Maksymalnie 195 znaków na pytanie. Używaj liter
-polskich, cyfr, spacji i zwykłej interpunkcji. Miesiące zapisz słownie."""
+polskich, cyfr, zwykłych spacji, przecinków i pytajnika. Bez formatowania
+i dopisków w nawiasach. Miesiące zapisz słownie."""
 _INSUFFICIENT = ("Nie udało mi się tego potwierdzić", "Nie mam pewnej odpowiedzi")
 
 
@@ -43,6 +44,16 @@ def _unique_keys(pairs):
     if len(data) != len(pairs):
         raise ValueError
     return data
+
+
+def _candidate(value):
+    """Normalize generated typography only, never raw input or an address."""
+    if not isinstance(value, str) or len(value) > 195:
+        raise InvalidPublicText("Invalid public question")
+    value = value.replace("\u00a0", " ").replace("\u202f", " ")
+    value = re.sub(r"(?<= )[–—](?= )|:(?= )", " ", value)
+    value = re.sub(r"(?<!\S)\(([^()]+)\)(?=[ .,?!]|$)", r"\1", value)
+    return _public_question(value)
 
 
 def _queries(message):
@@ -57,7 +68,7 @@ def _queries(message):
         data = json.loads(fn["arguments"], object_pairs_hook=_unique_keys)
         if not isinstance(data, dict) or data.keys() != {"primary", "alternative"}:
             raise ValueError
-        return _public_question(data["primary"]), _public_question(data["alternative"])
+        return _candidate(data["primary"]), _candidate(data["alternative"])
     except KeyError, TypeError, ValueError, RecursionError:
         raise GatewayError("Invalid public search plan") from None
 
@@ -65,9 +76,9 @@ def _queries(message):
 def _public_answer(answer):
     """Allow speech punctuation in prior snippets without admitting URLs or commands."""
     if not isinstance(answer, str) or len(answer) > 600 or not answer.isprintable():
-        raise GatewayError("Invalid public answer")
+        raise InvalidPublicText("Invalid public answer")
     if re.search(r"https?://|www\.|[@<>]", answer, re.I):
-        raise GatewayError("Invalid public answer")
+        raise InvalidPublicText("Invalid public answer")
     return _public_question(re.sub(r'[„”«»…“”":%°–—;()]', " ", answer), max_length=600)
 
 
