@@ -100,7 +100,7 @@ async def test_offline_config_flow_conversation_and_unload(tmp_path, monkeypatch
         hass.states.async_set(target, "on", {"friendly_name": "Testowa żarówka"})
         async_expose_entity(hass, "conversation", target, True)
 
-        async def fake_chat(messages, tools):
+        async def fake_chat(messages, tools, *, force=False):
             context = json.loads(messages[0]["content"].split("\n")[-1])
             key = next(
                 x[0]

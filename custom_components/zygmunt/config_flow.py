@@ -12,8 +12,9 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .catalog import validate_house
-from .const import CLEAR, CONTROL, COPY, DOMAIN, HOUSE, NAME, POLICY_FILE
+from .const import CLEAR, CONTROL, COPY, DOMAIN, HOUSE, NAME, POLICY_FILE, WEATHER_CITY
 from .gateway import AuthenticationError, Gateway, GatewayError, normalize_url
+from .weather import validate_city
 
 _MAX_FILE = 256 * 1024
 
@@ -66,6 +67,7 @@ def _import_connection(hass, entry_id):
 
 
 def _schema(existing):
+    city = (existing or {}).get(WEATHER_CITY, vol.UNDEFINED)
     fields = {
         vol.Optional(COPY): selector.ConfigEntrySelector(
             selector.ConfigEntrySelectorConfig(integration=_SOURCE)
@@ -75,6 +77,9 @@ def _schema(existing):
         ),
         vol.Optional(CONF_API_KEY): selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+        ),
+        vol.Optional(WEATHER_CITY, default=city): selector.TextSelector(
+            selector.TextSelectorConfig(autocomplete="off")
         ),
         vol.Optional(POLICY_FILE): selector.FileSelector(
             selector.FileSelectorConfig(accept=".json,application/json")
@@ -104,8 +109,13 @@ class ZygmuntConfigFlow(ConfigFlow, domain=DOMAIN):
         previous = entry.data if entry is not None else {}
         errors = {}
         if values is not None:
-            code = "invalid_url"
+            code = "invalid_city"
             try:
+                city = values.get(WEATHER_CITY, previous.get(WEATHER_CITY, ""))
+                if not isinstance(city, str):
+                    raise ValueError
+                city = validate_city(city) if city.strip() else ""
+                code = "invalid_url"
                 raw_url = values.get(CONF_URL, "").strip()
                 key = values.get(CONF_API_KEY, "").strip()
                 if values.get(COPY):
@@ -143,12 +153,14 @@ class ZygmuntConfigFlow(ConfigFlow, domain=DOMAIN):
                     HOUSE: house,
                     CONTROL: control,
                 }
+                if city:
+                    data[WEATHER_CITY] = city
             except AuthenticationError:
                 errors["base"] = "invalid_auth"
             except GatewayError:
                 errors["base"] = "cannot_connect"
             except ValueError, KeyError, TypeError, OSError, RecursionError:
-                errors["base"] = code
+                errors[WEATHER_CITY if code == "invalid_city" else "base"] = code
             else:
                 if entry is not None:
                     return self.async_update_reload_and_abort(entry, data=data)

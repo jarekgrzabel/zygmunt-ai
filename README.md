@@ -5,7 +5,7 @@ Polski agent rozmowy do czatu i głosu w Home Assistant. Działa jako osobna int
 ## Wymagania
 
 - Home Assistant Core 2026.12.3 lub nowszy. Sprawdź [wyniki testów zgodności](https://github.com/jarekgrzabel/zygmunt-ai/actions) przed aktualizacją.
-- Działająca [bramka Amazon Bedrock](https://github.com/jarekgrzabel/home-assistant-amazon-bedrock) z końcówkami HTTPS `GET /v1/models` i `POST /v1/chat/completions`, autoryzacją Bearer, modelem `eu.amazon.nova-pro-v1:0` i obsługą wymuszonej funkcji `zygmunt_plan`. Do wyszukiwania potrzebny jest również moduł wiedzy bramki obsługujący protokół `ZYGMUNT_HOME_3`. Sprawdź funkcje wdrożonej wersji bramki. Sama zgodność z formatem OpenAI nie wystarczy do wyszukiwania.
+- Własna bramka Amazon Bedrock obsługująca protokół `zygmunt_v2` przez HTTPS, `GET /v1/models` i `POST /v1/chat/completions`, autoryzację Bearer oraz model `eu.amazon.nova-pro-v1:0`. Zwykła bramka OpenAI i starszy wariant `ZYGMUNT_HOME_3` nie zapewniają tej zgodności. Przed aktualizacją z 0.1.x zaktualizuj bramkę. Samo sprawdzenie listy modeli potwierdza jedynie połączenie.
 - Do rozmów głosowych potrzebne są osobne usługi rozpoznawania i syntezy mowy w Assist. Czat działa bez mikrofonu.
 
 Instalacja obejmuje agenta w HA. Nie tworzy zasobów w AWS, kont, automatyzacji ani profili. Użycie usług chmurowych może wiązać się z kosztami.
@@ -16,10 +16,16 @@ Instalacja obejmuje agenta w HA. Nie tworzy zasobów w AWS, kont, automatyzacji 
 2. Pobierz **Zygmunt AI**. Gdy Marketplace poprosi o restart, wykonaj go w dogodnym momencie.
 3. Otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację → Zygmunt AI**.
 4. Podaj adres HTTPS i klucz swojej bramki. Możesz też wybrać konkretny wpis Bedrock z Extended OpenAI Conversation. HA skopiuje jego adres i klucz wewnątrz instancji. Wybierz wyłącznie zaufany wpis. Przy kopiowaniu pozostaw adres i klucz puste. Późniejsze zmiany połączenia uzupełnij osobno.
-5. Opcjonalnie wgraj prywatny plik JSON z mapą urządzeń. Możesz to również zrobić przy ponownej konfiguracji. Nie umieszczaj mapy w repozytorium ani w katalogu komponentu.
+5. Wpisz domyślną miejscowość bez ulicy i numeru. Możesz ją zmienić w dowolnym momencie w ponownej konfiguracji. Opcjonalnie wgraj prywatny plik JSON z mapą urządzeń. Możesz to również zrobić przy ponownej konfiguracji. Nie umieszczaj mapy w repozytorium ani w katalogu komponentu.
 6. W **Ustawienia → Asystenci głosowi** utwórz oddzielnego asystenta z językiem polskim i agentem rozmowy **Zygmunt AI**. Zachowaj poprzedni profil do czasu zakończenia prób.
 
 Zacznij od „Która godzina?”, następnie zapytaj o jeden udostępniony czujnik i w tym samym wątku poproś „Sprawdź ponownie”. Wyszukiwarkę można sprawdzić pytaniem „Sprawdź w internecie, co wydarzyło się w 1410 roku w Polsce?”.
+
+## Rozmowa i pogoda
+
+Na powitanie i w luźnej rozmowie Nova Pro może odpowiedzieć bez narzędzi. W jednym wątku można pytać o prognozę na jutro, następnie o wiatr i o inną miejscowość. Zygmunt zachowuje datę i parametr. Sprawdź, czy podana miejscowość i dzień są właściwe. W razie niejednoznaczności podaj nazwę w mianowniku i kraj. Pierwszeństwo mają polskie miejscowości. Dla śniegu sprawdzana jest suma opadu śniegu, a dla deszczu suma deszczu i opadów przelotnych.
+
+Bramka wysyła nazwę miejscowości i opcjonalnie kod kraju do [geokodera Open-Meteo](https://open-meteo.com/en/docs/geocoding-api). Pytanie o prognozę dotyczy współrzędnych centrum miejscowości. Dane i prognozy pochodzą z [Open-Meteo](https://open-meteo.com/) na [licencji CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Integracja przelicza i zaokrągla wartości do krótkich polskich wypowiedzi. Prognoza modelowa może różnić się od pomiaru lokalnego czujnika.
 
 ## Prywatna mapa i uprawnienia
 
@@ -46,7 +52,7 @@ Klucz wpisu jest stałym kodem. Pola `e`, `d`, `g` i `n` oznaczają identyfikato
 
 W menu wpisu Zygmunt AI wybierz ponowną konfigurację. Wgraj mapę, jeśli nie była jeszcze wgrana. Włącz opcję sterowania. Zmiana dotyczy tylko Zygmunta. Zachowane zostają ograniczenia użytkownika i Assist.
 
-- W wersjach 0.1.x **każda zmiana stanu wymaga potwierdzenia** w następnym zdaniu w tym samym wątku, w ciągu 90 sekund. Przed potwierdzeniem sprawdź wymienione cele i wartość. Krótszy czas sesji klienta może wcześniej zakończyć rozmowę.
+- **Każda zmiana stanu wymaga potwierdzenia** w następnym zdaniu w tym samym wątku, w ciągu 90 sekund. Przed potwierdzeniem sprawdź wymienione cele i wartość. Krótszy czas sesji klienta może wcześniej zakończyć rozmowę.
 - Przy ponownym odczycie agent sprawdza poprzedni zakres. Po pytaniu o aktywne lampy „zgaś je” dotyczy tylko wymienionych aktywnych lamp. Brak pełnego odczytu blokuje skrót.
 - Można odczytać do 40 celów. Polecenia grupowe obejmują do ośmiu lamp albo żaluzji tego samego typu. Skrypty i sceny są tylko do odczytu. Bramy wymagają jednoznacznego stanu początkowego. Zakres kąta lameli to 0–90 stopni, wysokości 0–100 procent.
 - Usługi HA działają pojedynczo. Po częściowym wykonaniu lub utracie odpowiedzi sprawdź stan. Agent nie ponawia wysłanych poleceń. Przyjęcie przez HA nie potwierdza fizycznego ruchu.
@@ -54,9 +60,13 @@ W menu wpisu Zygmunt AI wybierz ponowną konfigurację. Wgraj mapę, jeśli nie 
 
 ## Dane i działanie
 
-Kontekst jest trzymany w pamięci, oddzielnie dla użytkownika, źródła i wątku HA. Identyfikator nowej rozmowy lub przeładowanie integracji odcina poprzednie polecenia. HA zarządza własnym dziennikiem rozmowy. Mapa i klucz pozostają w konfiguracji HA, dlatego zabezpiecz również kopie zapasowe.
+Agent pamięta do ośmiu wymian w pamięci HA. Pięć minut bezczynności, nowy wątek, zmiana źródła lub użytkownika i przeładowanie integracji odcinają poprzedni kontekst. HA zarządza własnym dziennikiem rozmowy. Mapa, domyślna miejscowość i klucz są w konfiguracji HA. Zabezpiecz kopie zapasowe.
 
-Podczas planowania do skonfigurowanej bramki trafiają treść pytania, ograniczony kontekst i katalog dozwolonych nazw, kodów, pomieszczeń, aliasów i operacji. Odczyt stanu, porównanie czujników i zatwierdzenie czynności odbywają się lokalnie. Pytanie publiczne trafia do osobnej ścieżki bez katalogu urządzeń i historii narzędzi. Przy braku odpowiedzi możliwa jest jedna zmieniona próba wyszukiwania. Filtry prywatności mają ograniczenia. Nie podawaj sekretów ani danych osobowych w pytaniach. Zegar używa strefy Europe/Warsaw.
+Podczas planowania bramka otrzymuje pytanie, ograniczony kontekst i w razie potrzeby katalog nazw, kodów, pomieszczeń, aliasów i operacji. Po odczycie domowym agent zachowuje zakres odczytu i oznacza konieczność ponownego sprawdzenia. Odczyty stanów i zatwierdzenie czynności pozostają lokalne. Wyszukiwanie odbywa się w odrębnym kontekście pytań i odpowiedzi publicznych. Do samej wyszukiwarki trafia pojedyncze, przeformułowane pytanie. Jeśli wynik jest niewystarczający, następuje najwyżej jedna próba z innym sformułowaniem. Filtry prywatności mają ograniczenia. Nie podawaj sekretów ani danych osobowych. Zegar używa strefy Europe/Warsaw.
+
+### Wymagania protokołu bramki
+
+Każdy POST zawiera `model` i `zygmunt_v2`. Operacja `turn` przyjmuje wiadomości tekstowe, temperaturę, limit tokenów i opcjonalne natywne narzędzie `zygmunt_plan` z wyborem automatycznym lub wymuszonym. Operacja `forecast` wymaga pól `city`, `country`, `day` (data ISO lub `now`) i `metric`. Operacja `search` przyjmuje `query`. Dwie ostatnie operacje nie otrzymują historii ani definicji narzędzi. Odpowiedź ma format Chat Completions z dodatkowymi polami `zygmunt_v2` i `ok`. Zobacz [klienta i walidację](custom_components/zygmunt/gateway.py) oraz [przykłady protokołu](tests/test_gateway.py).
 
 ## Aktualizacje i powrót
 

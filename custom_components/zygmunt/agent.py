@@ -2,15 +2,17 @@
 
 import asyncio
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from time import monotonic
 from zoneinfo import ZoneInfo
 
 from . import actions, catalog
-from .gateway import GatewayError
+from .gateway import _PRIVATE, GatewayError, _public_question
 from .plan import TOOL, decode, fold, request
-from .session import Proposal, Sessions
+from .research import research
+from .session import Forecast, Proposal, Sessions
 from .speech import comparison, confirm, report
+from .weather import _grounded, validate_city
 
 _NO_RESULT = "Nie mam pewnego odczytu. Podaj urządzenie lub pomieszczenie."
 _READONLY = "Mam włączony tylko odczyt. Nie zmieniłem ustawień."
@@ -52,23 +54,113 @@ def _keys(plan, cat):
     return keys
 
 
-def _public_followup(previous, text):
-    if not previous:
-        return ""
-    # Preserve the city and the most recent date, without feeding any search result back.
-    day = re.search(r"\b(?:pojutrze|jutro|dzisiaj|dziś|teraz)\b", text, re.IGNORECASE)
-    if day:
-        previous = re.sub(
-            r"\b(?:pojutrze|jutro|dzisiaj|dziś|teraz)\b",
-            "",
-            previous,
-            flags=re.IGNORECASE,
+_SENSITIVE = re.compile(
+    r"\b(?:hasl\w*|token\w*|sekret\w*|pin|kod dostepu|klucz api|api key|password|"
+    r"pesel|secret|moj adres|adres domu|numer telefonu)\b|\d(?:[ -]?\d){5}|[a-z0-9]{28,}"
+)
+_PUBLIC_REJECTED = (
+    "Nie udało mi się bezpiecznie sprawdzić tego pytania. Podaj sam publiczny temat."
+)
+_METEO = re.compile(
+    r"\b(?:pogod\w*|prognoz\w*|opad\w*|deszcz\w*|snieg\w*|wiatr\w*|padac|pada|popada)\b"
+)
+_DAYS = {"dzis": 0, "dzisiaj": 0, "jutro": 1, "pojutrze": 2}
+_METRICS = {"weather", "temperature", "snow", "rain", "wind", "humidity"}
+_DEVICE = re.compile(
+    r"\b(?:lamp\w*|oswietlen\w*|rolet\w*|grzejnik\w*|klimatyzac\w*|termostat\w*|"
+    r"gniazd\w*|telewizor\w*|odkurzacz\w*|wentylac\w*|czujnik\w*|kinkiet\w*)\b"
+)
+
+
+def _forecast(plan, text, previous, default_city):
+    """Apply changes to independent slots. Interpret relative dates only once."""
+    q = fold(text)
+    words = set(q.split())
+    today = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    explicit = plan.get("city") or ""
+    if _PRIVATE.search(q):
+        # Even a plausible name from a private sentence must never be geocoded.
+        raise ValueError
+    previous_city = previous.city if previous else default_city
+    if explicit and not isinstance(explicit, str):
+        raise ValueError
+    city = validate_city(explicit or previous_city)
+    named = _grounded(city, text)
+    location_cue = re.search(
+        r"\b(?:w|we|dla) (?!internecie\b|necie\b|sieci\b|ciagu\b|nocy\b|"
+        r"dzien\b|poludnie\b|weekend\b|poniedzialek\b|wtorek\b|srode\b|czwartek\b|piatek\b|sobote\b|niedziele\b)[a-z]+",
+        q,
+    )
+    if not named and (location_cue or city != previous_city):
+        raise ValueError
+    if not named:
+        country = previous.country if previous else ""
+    else:
+        country = plan.get("country") or ""
+    if (
+        not isinstance(country, str)
+        or not re.fullmatch("[a-zA-Z]{0,2}", country)
+        or len(country) == 1
+    ):
+        raise ValueError
+    day = plan.get("day") or "same"
+    days = {v for k, v in _DAYS.items() if k in words}
+    if len(days) > 1:
+        raise ValueError
+    if days:
+        day = (today + timedelta(days=days.pop())).isoformat()
+    elif "teraz" in words:
+        day = "now"
+    elif previous and (
+        day in ("same", "now", "today", "tomorrow", "after")
+        or re.fullmatch(r"(?:a |i )?(?:w|we|dla) [a-z ]+", q)
+    ):
+        day = previous.day
+    elif day in {"today", "tomorrow", "after"}:
+        day = (
+            today + timedelta(days={"today": 0, "tomorrow": 1, "after": 2}[day])
+        ).isoformat()
+    elif day == "same":
+        day = today.isoformat() if "prognoza" in q or "bedzie" in q else "now"
+    if day != "now" and not 0 <= (date.fromisoformat(day) - today).days < 16:
+        raise ValueError
+    metric = plan.get("metric") or "same"
+    if any(w.startswith("snieg") for w in words):
+        metric = "snow"
+    elif previous and (
+        metric == "same"
+        or (metric == "weather" and not _METEO.search(q) and "warunki" not in words)
+    ):
+        metric = previous.metric
+    elif metric == "same":
+        metric = "weather"
+    if metric not in _METRICS:
+        raise ValueError
+    return Forecast(city, day, metric, country.upper())
+
+
+def _spoken(text):
+    """A chat reply is never an action, a tool call or an acknowledgement."""
+    if (
+        not isinstance(text, str)
+        or not 1 <= len(text.strip()) <= 900
+        or re.search(
+            r"https?://|www\.|[<>{}]|tool_call|zygmunt_plan|hej[ ,]+zygmunt|(?:źródła|sources)\s*:",
+            text,
+            re.I,
         )
-    return " ".join((previous.rstrip(" .?!") + " " + text).split())
+        or re.search(
+            r"\b(?:wlaczylem|wylaczylem|ustawilem|otworzylem|zamknalem|wyslalem polecenie|wykonalem polecenie)\b",
+            fold(text),
+        )
+    ):
+        raise GatewayError
+    return " ".join(text.split())
 
 
 class Agent:
-    def __init__(self, gateway, *, control=False):
+    def __init__(self, gateway, *, control=False, city=""):
+        self.city = city
         self.gateway = gateway
         self.control = control
         self.sessions = Sessions()
@@ -88,7 +180,27 @@ class Agent:
         if not state:
             return "Poprzednie pytanie jest jeszcze przetwarzane."
         try:
-            return await self._process(hass, user, state)
+            if _SENSITIVE.search(fold(user.text)):
+                state.reset()
+                return "Pomiń proszę hasła i prywatne dane."
+            reply = await self._process(hass, user, state)
+            # Keep raw readings and tool results local. The planning history
+            # needs the subject, not a sensor value the user may no longer see.
+            if (
+                user.text.strip()
+                and len(user.text) <= 800
+                and reply != _PUBLIC_REJECTED
+            ):
+                memo = (
+                    "Sprawdzono urządzenia. Przy kolejnym pytaniu odczytaj je ponownie."
+                    if state.checked
+                    else reply
+                )
+                # Search replies remain in their isolated, read-only thread.
+                if state.research:
+                    memo = "Odpowiedź na pytanie publiczne. Kontynuacje kieruj do follow_public."
+                state.remember(user.text.strip(), memo)
+            return reply
         except actions.ActionUncertain:
             state.reset()
             return _UNCERTAIN
@@ -101,23 +213,34 @@ class Agent:
         finally:
             self.sessions.release(state)
 
-    async def _public(self, state, topic):
+    async def _public(self, state, topic, *, follow=False):
+        history = state.research if follow else ()
+        if history and topic == state.public:
+            history = history[:-1]
         state.reset()
-        if not topic or len(topic) > 195:
+        if not topic:
             return "Jaki publiczny temat mam sprawdzić?"
         try:
-            result = await self.gateway.public(topic)
-            if (
-                result.startswith("Nie udało mi się tego potwierdzić")
-                and len(topic) < 165
-            ):
-                # Retry a missing fact once. No external content or device info in the query.
-                result = await self.gateway.public(
-                    topic.rstrip(" .?!") + " fakty i dane oficjalne"
-                )
+            topic = _public_question(topic)
+            result = await research(self.gateway, topic, history)
         except GatewayError:
-            return "Nie udało mi się bezpiecznie sprawdzić tego pytania. Podaj sam publiczny temat."
+            return _PUBLIC_REJECTED
         state.public = topic
+        state.research = (*history[-7:], (topic, result))
+        return result
+
+    async def _weather(self, state, plan, text):
+        previous = state.weather
+        state.reset()
+        try:
+            slot = _forecast(plan, text, previous, self.city)
+        except ValueError, TypeError:
+            state.weather = previous
+            return "Podaj miejscowość i dzień prognozy."
+        result = await self.gateway.forecast(slot)
+        state.weather = slot
+        if previous and "gdzie" in fold(text).split() and "bez opadów śniegu" in result:
+            return result + " Którą inną miejscowość mam sprawdzić?"
         return result
 
     async def _read(
@@ -142,6 +265,7 @@ class Agent:
         pending, state.pending = state.pending, None
         if not q or len(text) > 800 or q in _NO:
             state.reset()
+            state.history = ()
             return "Nie zmieniam ustawień."
         if q in _YES:
             if not self.control or not pending or pending.expires < monotonic():
@@ -160,21 +284,13 @@ class Agent:
             state.reset()
             return _clock("date")
         if match := _WEB.match(text):
-            return await self._public(
-                state, text[match.end() :].strip() or state.public
-            )
-        if state.public and q in {
-            "a jutro",
-            "jutro",
-            "a pojutrze",
-            "pojutrze",
-            "a wiatr",
-            "a dzisiaj",
-            "a teraz",
-            "a opady",
-            "a kto wygral",
-        }:
-            return await self._public(state, _public_followup(state.public, text))
+            topic = text[match.end() :].strip()
+            if not topic and state.weather:
+                return await self._weather(state, {}, text)
+            if not _METEO.search(q):
+                return await self._public(
+                    state, topic or state.public, follow=bool(state.public)
+                )
         cat = await catalog.async_catalog(hass, user.context, control=self.control)
         if any(cat.get(k, {}).get("e") != eid for k, eid in state.identities.items()):
             state.reset()
@@ -185,8 +301,10 @@ class Agent:
             "i co",
             "sprawdz to jeszcze raz",
         ):
+            if state.weather:
+                return await self._weather(state, {}, text)
             if state.public:
-                return await self._public(state, state.public)
+                return await self._public(state, state.public, follow=True)
             plan = {"kind": "repeat"}
         elif quick := _SHORT.fullmatch(q):
             if not state.focus:
@@ -194,16 +312,47 @@ class Agent:
             op = "wylacz" if quick[1] in ("zgas", "wylacz") else "wlacz"
             plan = {"kind": "write", "keys": list(state.focus), "op": op}
         else:
-            plan = decode(
-                await self.gateway.chat(request(cat, state, text, self.control), [TOOL])
+            command = bool(_COMMAND.search(q))
+            home = command or bool(_DEVICE.search(q) or _PRIVATE.search(q))
+            weather = bool(_METEO.search(q)) and not home
+            place_follow = bool(
+                state.weather
+                and not home
+                and len(q.split()) <= 7
+                and re.fullmatch(
+                    r"(?:(?:a|i|to) )?(?:(?:w|we|dla) [a-z ]+|jutro|pojutrze|dzis|teraz)",
+                    q,
+                )
             )
+            force = home or weather or place_follow
+            # The weather planner does not need a catalog. Other turns can
+            # refer to device aliases, even when they aren't literal commands.
+            messages = request(
+                {} if weather or place_follow else cat, state, text, self.control
+            )
+            message = await self.gateway.chat(messages, [TOOL], force=force)
+            if not message.get("tool_calls"):
+                state.reset()
+                if force:
+                    return _NEED if home else "O którą miejscowość i dzień chodzi?"
+                return _spoken(message.get("content"))
+            plan = decode(message)
+            if place_follow and plan["kind"] in {"public", "follow_public", "ask"}:
+                plan = {"kind": "weather"}
         kind = plan["kind"]
         if kind in ("clock", "date"):
             state.reset()
             return _clock(kind)
+        if kind == "weather":
+            if _COMMAND.search(q) or _DEVICE.search(q) or _PRIVATE.search(q):
+                state.reset()
+                return _NEED
+            return await self._weather(state, plan, text)
         if kind in ("public", "follow_public"):
-            topic = text if kind == "public" else _public_followup(state.public, text)
-            return await self._public(state, topic)
+            if _DEVICE.search(q) or _COMMAND.search(q):
+                state.reset()
+                return _NEED
+            return await self._public(state, text, follow=kind == "follow_public")
         if kind == "ask":
             question = plan.get("question", "")
             state.reset()

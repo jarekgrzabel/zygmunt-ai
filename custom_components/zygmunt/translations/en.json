@@ -8,12 +8,14 @@
           "copy_bridge": "Copy connection from an Extended OpenAI Conversation entry",
           "url": "Gateway URL",
           "api_key": "Gateway API key",
+          "weather_city": "Default town or city for weather",
           "policy_file": "Device rules file"
         },
         "data_description": {
           "copy_bridge": "Select an existing Bedrock bridge. HA copies the saved URL and key locally. Leave the URL and key below blank when copying.",
           "url": "Enter the HTTPS address of your gateway.",
           "api_key": "Use the key issued for this gateway.",
+          "weather_city": "Enter a town or city name only, without a street address. Zygmunt uses it when you ask about the weather without naming a place. Open-Meteo receives the place name and the coordinates of its center.",
           "policy_file": "Optionally upload a JSON file with device aliases and permitted actions. The size limit is 256 KiB."
         }
       },
@@ -24,6 +26,7 @@
           "copy_bridge": "Copy connection from an Extended OpenAI Conversation entry",
           "url": "Gateway URL",
           "api_key": "Gateway API key",
+          "weather_city": "Default town or city for weather",
           "policy_file": "Device rules file",
           "remove_policy": "Remove saved device rules",
           "allow_control": "Allow device control"
@@ -32,6 +35,7 @@
           "copy_bridge": "Select an existing Bedrock bridge. HA copies the saved URL and key locally. Leave the URL and key below blank when copying.",
           "url": "If you change the HTTPS address, enter a key for the new gateway.",
           "api_key": "Enter a new key to replace the saved one.",
+          "weather_city": "Enter a town or city name only, without a street address. Zygmunt uses it when you ask about the weather without naming a place. Open-Meteo receives the place name and the coordinates of its center.",
           "policy_file": "Upload a JSON file of up to 256 KiB to replace the saved aliases and actions.",
           "remove_policy": "Turn off device control and leave the file field empty to remove the rules.",
           "allow_control": "Only actions listed in the rules are allowed for devices shared with Assist. Leave this off for read-only access."
@@ -44,7 +48,8 @@
       "invalid_auth": "Enter a valid API key for this gateway.",
       "cannot_connect": "Could not reach the gateway or read its model list. Check the URL and try again.",
       "invalid_policy": "Check the JSON format and the 256 KiB file limit. You cannot upload and remove rules at the same time.",
-      "policy_required": "Upload device rules with permitted actions or turn off device control."
+      "policy_required": "Upload device rules with permitted actions or turn off device control.",
+      "invalid_city": "Enter only a town or city name, without an address or postal code, or leave this field blank."
     },
     "abort": {
       "already_configured": "Zygmunt AI is already configured. Open the existing integration to change its settings."

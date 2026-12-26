@@ -12,6 +12,14 @@ class Proposal:
     before: list
 
 
+@dataclass(frozen=True)
+class Forecast:
+    city: str
+    day: str
+    metric: str
+    country: str = ""
+
+
 @dataclass
 class Session:
     expires: float = 0
@@ -23,8 +31,15 @@ class Session:
     active_only: bool = False
     compare: bool = False
     public: str = ""
+    research: tuple = ()
+    weather: Forecast | None = None
+    history: tuple = ()
     clarification: tuple = ()
     pending: Proposal | None = None
+
+    def remember(self, text: str, reply: str):
+        """Keep eight exchanges in RAM, outside the short-lived action state."""
+        self.history = (*self.history[-7:], (text[:800], reply[:650]))
 
     def reset(self):
         self.checked = self.focus = self.clarification = ()
@@ -33,6 +48,8 @@ class Session:
         self.active_only = False
         self.compare = False
         self.public = ""
+        self.research = ()
+        self.weather = None
         self.pending = None
 
 

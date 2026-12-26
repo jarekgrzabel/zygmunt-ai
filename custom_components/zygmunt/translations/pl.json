@@ -8,12 +8,14 @@
           "copy_bridge": "Skopiuj połączenie z wybranego wpisu Extended OpenAI Conversation",
           "url": "Adres bramki",
           "api_key": "Klucz API bramki",
+          "weather_city": "Domyślna miejscowość dla prognozy pogody",
           "policy_file": "Plik z regułami dla urządzeń"
         },
         "data_description": {
           "copy_bridge": "Wybierz istniejącą bramkę Bedrock. HA skopiuje adres i klucz lokalnie. Przy kopiowaniu pozostaw adres i klucz poniżej puste.",
           "url": "Wpisz adres HTTPS swojej bramki.",
           "api_key": "Użyj klucza wydanego dla tej bramki.",
+          "weather_city": "Wpisz samą nazwę miejscowości, bez adresu. Jeśli w pytaniu o pogodę pominiesz miejsce, Zygmunt użyje tej miejscowości. Do Open-Meteo trafią nazwa miejscowości i współrzędne jej centrum.",
           "policy_file": "Możesz wgrać plik JSON z dodatkowymi nazwami urządzeń i dozwolonymi czynnościami. Limit wynosi 256 KiB."
         }
       },
@@ -24,6 +26,7 @@
           "copy_bridge": "Skopiuj połączenie z wybranego wpisu Extended OpenAI Conversation",
           "url": "Adres bramki",
           "api_key": "Klucz API bramki",
+          "weather_city": "Domyślna miejscowość dla prognozy pogody",
           "policy_file": "Plik z regułami dla urządzeń",
           "remove_policy": "Usuń zapisane reguły dla urządzeń",
           "allow_control": "Zezwól na sterowanie urządzeniami"
@@ -32,6 +35,7 @@
           "copy_bridge": "Wybierz istniejącą bramkę Bedrock. HA skopiuje adres i klucz lokalnie. Przy kopiowaniu pozostaw adres i klucz poniżej puste.",
           "url": "Jeśli zmieniasz adres HTTPS, podaj też klucz nowej bramki.",
           "api_key": "Wpisz nowy klucz, aby zastąpić zapisany.",
+          "weather_city": "Wpisz samą nazwę miejscowości, bez adresu. Jeśli w pytaniu o pogodę pominiesz miejsce, Zygmunt użyje tej miejscowości. Do Open-Meteo trafią nazwa miejscowości i współrzędne jej centrum.",
           "policy_file": "Wgraj plik JSON do 256 KiB, aby zastąpić zapisane nazwy i dozwolone czynności.",
           "remove_policy": "Aby usunąć reguły, wyłącz sterowanie i pozostaw pole pliku puste.",
           "allow_control": "Zygmunt może wykonać tylko czynności dozwolone w regułach dla urządzeń udostępnionych Assist. Wyłącz tę opcję, aby pozostać przy samym odczycie."
@@ -44,7 +48,8 @@
       "invalid_auth": "Wpisz prawidłowy klucz API tej bramki.",
       "cannot_connect": "Nie udało się połączyć z bramką lub pobrać listy modeli. Sprawdź adres i spróbuj ponownie.",
       "invalid_policy": "Sprawdź format JSON i limit 256 KiB. Nie można jednocześnie wgrać i usunąć reguł.",
-      "policy_required": "Wgraj reguły z dozwolonymi czynnościami lub wyłącz sterowanie urządzeniami."
+      "policy_required": "Wgraj reguły z dozwolonymi czynnościami lub wyłącz sterowanie urządzeniami.",
+      "invalid_city": "Wpisz samą nazwę miejscowości, bez adresu i kodu pocztowego, lub pozostaw to pole puste."
     },
     "abort": {
       "already_configured": "Zygmunt AI jest już skonfigurowany. Otwórz istniejącą integrację, aby zmienić ustawienia."

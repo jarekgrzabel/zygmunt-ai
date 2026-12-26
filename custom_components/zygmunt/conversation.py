@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .agent import Agent
-from .const import CONTROL, NAME
+from .const import CONTROL, NAME, WEATHER_CITY
 from .gateway import AuthenticationError, GatewayError
 
 PARALLEL_UPDATES = 0
@@ -32,7 +32,9 @@ class ZygmuntConversation(conversation.ConversationEntity):
         self._entry = entry
         self._attr_unique_id = entry.entry_id
         control = entry.data.get(CONTROL) is True
-        self._agent = Agent(entry.runtime_data, control=control)
+        self._agent = Agent(
+            entry.runtime_data, control=control, city=entry.data.get(WEATHER_CITY, "")
+        )
         if control:
             self._attr_supported_features = (
                 conversation.ConversationEntityFeature.CONTROL

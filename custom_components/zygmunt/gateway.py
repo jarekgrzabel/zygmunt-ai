@@ -68,10 +68,12 @@ def normalize_url(url: str) -> str:
     return origin + path + ("" if path.endswith("/v1") else "/v1")
 
 
-def _public_question(question: str) -> str:
+def _public_question(question: str, *, max_length=195) -> str:
     """Reject obvious private content before a public topic leaves HA."""
-    if not isinstance(question, str) or not re.fullmatch(
-        r"[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ0-9 .?!,'-]{3,195}", question
+    if (
+        not isinstance(question, str)
+        or len(question) > max_length
+        or not re.fullmatch(r"[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ0-9 .?!,'-]{3,600}", question)
     ):
         raise GatewayError("Invalid public question")
     question = " ".join(question.split())
@@ -200,7 +202,9 @@ class Gateway:
         ):
             raise GatewayError("Invalid model list")
 
-    async def chat(self, messages: list[dict], tools: list[dict]) -> dict:
+    async def chat(
+        self, messages: list[dict], tools: list[dict], *, force=False
+    ) -> dict:
         """Request one Bedrock turn. Tool validation and execution stay in HA."""
         names = {tool["function"]["name"] for tool in tools}
         if (
@@ -224,43 +228,23 @@ class Gateway:
         }
         if tools:
             payload.update(tools=tools, tool_choice="auto")
-            # The bridge otherwise disables tools for read-only questions.
-            if len(tools) == 1 and names == {"zygmunt_plan"}:
+            if force and len(tools) == 1 and names == {"zygmunt_plan"}:
                 payload["tool_choice"] = {
                     "type": "function",
                     "function": {"name": "zygmunt_plan"},
                 }
-        return _message(await self._request(payload), names)
+        payload["zygmunt_v2"] = "turn"
+        result = await self._request(payload)
+        if result.get("zygmunt_v2") != "turn" or result.get("ok") is not True:
+            raise GatewayError("Check gateway version")
+        return _message(result, names)
 
-    async def public(self, question: str) -> str:
-        """Use the bridge's isolated public search and forecast route."""
-        topic = _public_question(question)
-        # The existing route requires this compatibility header, one inert row
-        # and both function names. Neither function is bound to an HA operation.
-        payload = {
-            "model": _DEFAULT_MODEL,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "ZYGMUNT_HOME_3\npublic|virtual|none|Public||0",
-                },
-                {"role": "user", "content": f"Sprawdź w internecie {topic}"},
-            ],
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": name,
-                        "parameters": {"type": "object", "properties": {}},
-                    },
-                }
-                for name in ("dom_odczyt", "dom_akcja")
-            ],
-            "stream": False,
-            "tool_choice": "auto",
-        }
-        # No tool call from the public route can reach the planner or executor.
-        text = _message(await self._request(payload), set())["content"].strip()
+    async def _external(self, op, **args):
+        """Always a new data-only request. No HA states, history or tool schemas."""
+        result = await self._request({"model": self._model, "zygmunt_v2": op, **args})
+        if result.get("zygmunt_v2") != op or type(result.get("ok")) is not bool:
+            raise GatewayError("Check gateway version")
+        text = _message(result, set())["content"].strip()
         text = re.split(
             r"\s*(?:źródła|sources)\s*:", text, maxsplit=1, flags=re.IGNORECASE
         )[0].strip()
@@ -271,3 +255,15 @@ class Gateway:
         ):
             raise GatewayError("Invalid public answer")
         return text
+
+    async def public(self, question: str) -> str:
+        return await self._external("search", query=_public_question(question))
+
+    async def forecast(self, location) -> str:
+        return await self._external(
+            "forecast",
+            city=location.city,
+            day=location.day,
+            metric=location.metric,
+            country=location.country,
+        )

@@ -18,6 +18,7 @@ from custom_components.zygmunt.const import (
     DOMAIN,
     HOUSE,
     POLICY_FILE,
+    WEATHER_CITY,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -138,6 +139,57 @@ async def test_manual_setup_with_synthetic_policy_cannot_enable_control(setup):
     }
     setup.gateway.assert_called_once_with(setup.session, URL, KEY)
     setup.check.assert_awaited_once()
+
+
+async def test_default_weather_city_is_optional_and_normalized(setup):
+    form = await setup.flow.async_step_user()
+    schema = form["data_schema"]
+    assert WEATHER_CITY in schema.schema
+    assert WEATHER_CITY not in schema({})
+    result = await setup.flow.async_step_user(
+        schema({CONF_URL: URL, CONF_API_KEY: KEY, WEATHER_CITY: "  Bielsko-Biała  "})
+    )
+    assert result["data"][WEATHER_CITY] == "Bielsko-Biała"
+    assert result["data"][CONTROL] is False
+
+
+@pytest.mark.parametrize(
+    "city",
+    [None, 42, "50-001", "Fikcyjna 42", "https://example.org", "A" * 61],
+)
+async def test_reject_invalid_weather_city_locally(setup, city):
+    entry = setup.edit(POLICY, control=True)
+    result = await setup.flow.async_step_reconfigure({WEATHER_CITY: city})
+    assert result["errors"] == {WEATHER_CITY: "invalid_city"}
+    assert entry.data[CONTROL] is True
+    setup.gateway.assert_not_called()
+    setup.entries.async_update_entry.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "changes,expected",
+    [
+        ({}, "Łódź"),
+        ({WEATHER_CITY: " Nowy Sącz "}, "Nowy Sącz"),
+        ({WEATHER_CITY: ""}, None),
+        ({WEATHER_CITY: "  "}, None),
+    ],
+)
+async def test_reconfigure_weather_preserves_policy_control_and_connection(
+    setup, changes, expected
+):
+    entry = setup.edit(POLICY, control=True)
+    entry.data[WEATHER_CITY] = "Łódź"
+    form = await setup.flow.async_step_reconfigure()
+    assert form["data_schema"]({})[WEATHER_CITY] == "Łódź"
+    result = await setup.flow.async_step_reconfigure(form["data_schema"](changes))
+    assert result["reason"] == "reconfigure_successful"
+    data = setup.entries.async_update_entry.call_args.kwargs["data"]
+    assert data.get(WEATHER_CITY) == expected
+    assert data[CONTROL] is True
+    assert data[HOUSE] == POLICY
+    assert data[CONF_URL] == URL
+    assert data[CONF_API_KEY] == KEY
 
 
 @pytest.mark.parametrize(

@@ -76,7 +76,10 @@ def confirm(args, names):
         extra = f" na {args['wartosc']}{unit}"
     if "opcja" in args:
         extra = " na " + args["opcja"]
-    return f"Czy mam {_OPERATIONS[op]}{extra} dla {', '.join(names)}?"
+    targets = " i ".join(names) if len(names) <= 2 else ", ".join(names)
+    if op in {"wlacz", "wylacz", "otworz", "zamknij", "uruchom", "zatrzymaj"}:
+        return f"Czy mam {_OPERATIONS[op]} {targets}?"
+    return f"Czy mam {_OPERATIONS[op]}{extra} dla {targets}?"
 
 
 def describe(row, spec, facet):

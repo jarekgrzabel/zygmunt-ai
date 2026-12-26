@@ -43,14 +43,16 @@ class Session:
             yield self.body[offset : offset + size]
 
 
-def reply(text=None, *, calls=None):
+def reply(text=None, *, calls=None, op="turn"):
     message = {"role": "assistant", "content": text}
     if calls is not None:
         message["tool_calls"] = calls
     return {
+        "ok": True,
+        "zygmunt_v2": op,
         "choices": [
             {"message": message, "finish_reason": "tool_calls" if calls else "stop"}
-        ]
+        ],
     }
 
 
@@ -174,7 +176,7 @@ async def test_plan_contract_preserves_question_and_native_call():
     session = Session(raw)
     messages = [{"role": "user", "content": "Czy światło świeci?"}]
     result = await Gateway(session, BASE, "example", "another-model").chat(
-        messages, TOOLS
+        messages, TOOLS, force=True
     )
     assert result == raw["choices"][0]["message"]
     [(method, url, options)] = session.calls
@@ -244,21 +246,37 @@ async def test_public_contract_never_includes_private_history(topic):
     session = Session(reply("Odpowiedź.\n\nŹródła:\n[1] https://example.org"))
     gateway = Gateway(session, BASE, "example", "another-model")
     await gateway.chat([{"role": "user", "content": "private context"}], TOOLS)
+    session.body = json.dumps(
+        reply("Odpowiedź.\n\nŹródła:\n[1] https://example.org", op="search")
+    ).encode()
     assert await gateway.public(topic) == "Odpowiedź."
     payload = session.calls[-1][2]["json"]
     assert "private context" not in json.dumps(payload)
-    assert payload["model"] == MODEL
-    system, question = payload["messages"]
-    assert system["content"].splitlines() == [
-        "ZYGMUNT_HOME_3",
-        "public|virtual|none|Public||0",
-    ]
-    assert question == {"role": "user", "content": "Sprawdź w internecie " + topic}
-    assert {t["function"]["name"] for t in payload["tools"]} == {
-        "dom_odczyt",
-        "dom_akcja",
+    assert payload == {"model": "another-model", "zygmunt_v2": "search", "query": topic}
+
+
+@pytest.mark.asyncio
+async def test_real_auto_and_isolated_forecast():
+    from custom_components.zygmunt.session import Forecast
+
+    session = Session(reply("Cześć!"))
+    gateway = Gateway(session, BASE, "example")
+    assert (await gateway.chat([{"role": "user", "content": "Hej"}], TOOLS))[
+        "content"
+    ] == "Cześć!"
+    assert session.calls[-1][2]["json"]["tool_choice"] == "auto"
+    session.body = json.dumps(reply("Gdynia, dziś.", op="forecast")).encode()
+    await gateway.forecast(Forecast("Gdynia", "now", "wind", "PL"))
+    assert session.calls[-1][2]["json"] == {
+        "zygmunt_v2": "forecast",
+        "model": MODEL,
+        "city": "Gdynia",
+        "day": "now",
+        "metric": "wind",
+        "country": "PL",
     }
-    assert payload["tool_choice"] == "auto"
+    with pytest.raises(GatewayError):
+        await gateway.chat([], [])
 
 
 @pytest.mark.asyncio
@@ -289,7 +307,10 @@ async def test_private_question_stays_local(topic):
 
 @pytest.mark.asyncio
 async def test_public_never_returns_or_dispatches_calls():
-    for result in (reply(calls=[call("dom_akcja")]), reply("https://example.org")):
+    for result in (
+        reply(calls=[call("dom_akcja")], op="search"),
+        reply("https://example.org", op="search"),
+    ):
         session = Session(result)
         with pytest.raises(GatewayError):
             await Gateway(session, BASE, "example").public("Kto odkrył selen?")
