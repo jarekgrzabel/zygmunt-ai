@@ -39,7 +39,13 @@ POLICY = {
 
 
 def bridge(url=AWS_URL):
-    return SimpleNamespace(data={"base_url": url, CONF_API_KEY: KEY})
+    return SimpleNamespace(
+        domain="extended_openai_conversation",
+        title="Example",
+        options={},
+        disabled_by=None,
+        data={"base_url": url, CONF_API_KEY: KEY},
+    )
 
 
 @pytest.fixture
@@ -102,8 +108,8 @@ async def test_user_offers_read_only_and_is_single_instance(setup):
         ({CONF_URL: URL}, "invalid_auth"),
         ({CONF_API_KEY: KEY}, "invalid_url"),
         ({CONF_URL: "http://example.org", CONF_API_KEY: KEY}, "invalid_url"),
-        ({COPY: True, CONF_URL: URL}, "cannot_copy"),
-        ({COPY: True, CONF_API_KEY: KEY}, "cannot_copy"),
+        ({COPY: "selected", CONF_URL: URL}, "cannot_copy"),
+        ({COPY: "selected", CONF_API_KEY: KEY}, "cannot_copy"),
     ],
 )
 async def test_incomplete_or_conflicting_input_never_connects(setup, values, error):
@@ -152,41 +158,67 @@ async def test_invalid_upload_never_changes_entry(setup, body):
     setup.entries.async_update_entry.assert_not_called()
 
 
-async def test_copy_only_one_existing_gateway_and_only_on_opt_in(setup):
-    def configured(domain, *args):
-        if domain == "extended_openai_conversation":
-            return [bridge("https://example.org/v1"), bridge()]
-        return []
-
-    setup.entries.async_entries.side_effect = configured
-    result = await setup.flow.async_step_user({COPY: True})
+async def test_only_selected_connection_is_used(setup):
+    sources = {"first": bridge(), "selected": bridge(AWS_URL + "-second")}
+    sources["first"].data[CONF_API_KEY] = "different"
+    setup.entries.async_get_entry.side_effect = sources.get
+    form = await setup.flow.async_step_user()
+    assert form["data_schema"]({COPY: "selected"}) == {COPY: "selected"}
+    result = await setup.flow.async_step_user({COPY: "selected"})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["data"] == {
-        CONF_URL: AWS_URL + "/v1",
+        CONF_URL: AWS_URL + "-second/v1",
         CONF_API_KEY: KEY,
         CONTROL: False,
         HOUSE: {},
     }
-    setup.gateway.assert_called_once_with(setup.session, AWS_URL + "/v1", KEY)
+    setup.entries.async_get_entry.assert_called_once_with("selected")
+    setup.gateway.assert_called_once_with(setup.session, AWS_URL + "-second/v1", KEY)
     setup.entries.async_update_entry.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "found",
     [
-        [],
-        [bridge(), bridge()],
-        [bridge(AWS_URL.replace(".com/", ".com.example.org/"))],
-        [bridge("https://other.example.org/v1")],
-        [bridge("http://insecure.example.org/v1")],
+        None,
+        bridge(AWS_URL.replace(".com/", ".com.example.org/")),
+        bridge("https://other.example.org/v1"),
+        bridge("http://insecure.example.org/v1"),
+        bridge(None),
+        bridge("https://user@other.example.org/v1"),
     ],
 )
-async def test_ambiguous_or_unrecognized_connection_cannot_be_copied(setup, found):
-    setup.entries.async_entries.side_effect = lambda domain, *args: (
-        found if domain != DOMAIN else []
-    )
+async def test_unrecognized_connection_cannot_be_copied(setup, found):
+    setup.entries.async_get_entry.return_value = found
+    result = await setup.flow.async_step_user({COPY: "selected"})
+    assert result["errors"] == {"base": "cannot_copy"}
+    setup.gateway.assert_not_called()
+
+
+@pytest.mark.parametrize("field,value", [("domain", "other"), ("disabled_by", "user")])
+async def test_wrong_entry_cannot_be_copied(setup, field, value):
+    item = bridge()
+    setattr(item, field, value)
+    setup.entries.async_get_entry.return_value = item
+    result = await setup.flow.async_step_user({COPY: "selected"})
+    assert result["errors"] == {"base": "cannot_copy"}
+    setup.gateway.assert_not_called()
+
+
+async def test_custom_domain_stays_paired_with_its_own_key(setup):
+    item = bridge(URL)
+    item.title = "Bedrock demo"
+    item.options = {"chat_model": "eu.amazon.nova-pro-v1:0"}
+    setup.entries.async_get_entry.return_value = item
+    result = await setup.flow.async_step_user({COPY: "selected"})
+    assert result["data"][CONF_URL] == URL
+    setup.gateway.assert_called_once_with(setup.session, URL, KEY)
+
+
+async def test_reject_legacy_boolean_without_selecting_any_entry(setup):
     result = await setup.flow.async_step_user({COPY: True})
     assert result["errors"] == {"base": "cannot_copy"}
+    setup.entries.async_get_entry.assert_not_called()
     setup.gateway.assert_not_called()
 
 

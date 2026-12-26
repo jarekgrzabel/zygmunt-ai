@@ -34,27 +34,42 @@ def _read_file(hass, upload):
         return validate_house(json.loads(raw, object_pairs_hook=_unique_pairs))
 
 
-def _import_connection(hass):
-    """Only on opt-in. Copy one existing bridge and never send its key elsewhere."""
-    matches = []
-    for entry in hass.config_entries.async_entries("extended_openai_conversation"):
-        try:
-            url = normalize_url(entry.data.get("base_url", ""))
-        except ValueError:
-            continue
-        host = urlsplit(url).hostname or ""
-        if re.fullmatch(
-            r"[a-z0-9-]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com", host
-        ) and entry.data.get(CONF_API_KEY):
-            matches.append((url, entry.data[CONF_API_KEY]))
-    if len(matches) != 1:
-        raise ValueError("No unique bridge")
-    return matches[0]
+_SOURCE = "extended_openai_conversation"
+
+
+def _import_connection(hass, entry_id):
+    """Resolve just the selected entry. A key must stay paired with its own URL."""
+    if not isinstance(entry_id, str) or not entry_id:
+        raise ValueError("Select a connection")
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if not entry or entry.domain != _SOURCE or entry.disabled_by is not None:
+        raise ValueError("Invalid source entry")
+    raw = entry.data.get("base_url")
+    url = normalize_url(raw.strip() if isinstance(raw, str) else "")
+    host = urlsplit(url).hostname or ""
+    aws = re.fullmatch(
+        r"[a-z0-9-]+\.(?:execute-api|lambda-url)\.[a-z0-9-]+\.(?:amazonaws\.com|on\.aws)",
+        host,
+    )
+    # A custom HTTPS domain is accepted only from a named Bedrock entry
+    # already using Amazon Nova. Do not copy generic providers' credentials.
+    model = entry.options.get("chat_model", "")
+    custom = (
+        "bedrock" in entry.title.casefold()
+        and isinstance(model, str)
+        and re.fullmatch(r"(?:[a-z]+\.)?amazon\.nova-[\w.:-]+", model)
+        and not host.endswith((".amazonaws.com", ".on.aws"))
+    )
+    if not (aws or custom) or not entry.data.get(CONF_API_KEY):
+        raise ValueError("Unsupported source")
+    return url, entry.data[CONF_API_KEY]
 
 
 def _schema(existing):
     fields = {
-        vol.Optional(COPY, default=False): bool,
+        vol.Optional(COPY): selector.ConfigEntrySelector(
+            selector.ConfigEntrySelectorConfig(integration=_SOURCE)
+        ),
         vol.Optional(CONF_URL): selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
         ),
@@ -97,7 +112,7 @@ class ZygmuntConfigFlow(ConfigFlow, domain=DOMAIN):
                     code = "cannot_copy"
                     if raw_url or key:
                         raise ValueError
-                    url, key = _import_connection(self.hass)
+                    url, key = _import_connection(self.hass, values[COPY])
                 else:
                     url = normalize_url(raw_url or previous.get(CONF_URL, ""))
                     if not key:

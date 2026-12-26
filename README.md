@@ -15,7 +15,7 @@ Instalacja obejmuje agenta w HA. Nie tworzy zasobów w AWS, kont, automatyzacji 
 1. W **Ustawienia → Marketplace → Dodaj z linku** wpisz `https://github.com/jarekgrzabel/zygmunt-ai`. W interfejsie HACS użyj opcji dodania własnego repozytorium i wybierz typ **Integracja**.
 2. Pobierz **Zygmunt AI**. Gdy Marketplace poprosi o restart, wykonaj go w dogodnym momencie.
 3. Otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację → Zygmunt AI**.
-4. Podaj adres HTTPS i klucz swojej bramki. Możesz też wybrać jednorazowe kopiowanie połączenia, jeśli masz dokładnie jeden zgodny wpis AWS API Gateway w Extended OpenAI Conversation. Przy kopiowaniu pozostaw adres i klucz puste. Późniejsze zmiany połączenia uzupełnij osobno.
+4. Podaj adres HTTPS i klucz swojej bramki. Możesz też wybrać konkretny wpis Bedrock z Extended OpenAI Conversation. HA skopiuje jego adres i klucz wewnątrz instancji. Wybierz wyłącznie zaufany wpis. Przy kopiowaniu pozostaw adres i klucz puste. Późniejsze zmiany połączenia uzupełnij osobno.
 5. Opcjonalnie wgraj prywatny plik JSON z mapą urządzeń. Możesz to również zrobić przy ponownej konfiguracji. Nie umieszczaj mapy w repozytorium ani w katalogu komponentu.
 6. W **Ustawienia → Asystenci głosowi** utwórz oddzielnego asystenta z językiem polskim i agentem rozmowy **Zygmunt AI**. Zachowaj poprzedni profil do czasu zakończenia prób.
 
@@ -46,7 +46,7 @@ Klucz wpisu jest stałym kodem. Pola `e`, `d`, `g` i `n` oznaczają identyfikato
 
 W menu wpisu Zygmunt AI wybierz ponowną konfigurację. Wgraj mapę, jeśli nie była jeszcze wgrana. Włącz opcję sterowania. Zmiana dotyczy tylko Zygmunta. Zachowane zostają ograniczenia użytkownika i Assist.
 
-- W wersji 0.1.0 **każda zmiana stanu wymaga potwierdzenia** w następnym zdaniu w tym samym wątku, w ciągu 90 sekund. Przed potwierdzeniem sprawdź wymienione cele i wartość. Krótszy czas sesji klienta może wcześniej zakończyć rozmowę.
+- W wersjach 0.1.x **każda zmiana stanu wymaga potwierdzenia** w następnym zdaniu w tym samym wątku, w ciągu 90 sekund. Przed potwierdzeniem sprawdź wymienione cele i wartość. Krótszy czas sesji klienta może wcześniej zakończyć rozmowę.
 - Przy ponownym odczycie agent sprawdza poprzedni zakres. Po pytaniu o aktywne lampy „zgaś je” dotyczy tylko wymienionych aktywnych lamp. Brak pełnego odczytu blokuje skrót.
 - Można odczytać do 40 celów. Polecenia grupowe obejmują do ośmiu lamp albo żaluzji tego samego typu. Skrypty i sceny są tylko do odczytu. Bramy wymagają jednoznacznego stanu początkowego. Zakres kąta lameli to 0–90 stopni, wysokości 0–100 procent.
 - Usługi HA działają pojedynczo. Po częściowym wykonaniu lub utracie odpowiedzi sprawdź stan. Agent nie ponawia wysłanych poleceń. Przyjęcie przez HA nie potwierdza fizycznego ruchu.
